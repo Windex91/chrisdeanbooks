@@ -12,7 +12,7 @@ export async function onRequestPost({request,env}){
     let body;try{body=JSON.parse(raw);}catch{return json({error:'Invalid cart'},400);}
     const cart=cleanCart(body);const hasPhysical=cart.some(x=>x.item.physical);
     const shipping=quoteDelivery(cart,body.country||'AU',body.shippingPlan);
-    if(shipping&&!shipping.allowed)return json({error:shipping.message,quoteRequired:true},422);
+    if(shipping&&!shipping.allowed)return json({error:shipping.message,shippingUnavailable:true},422);
     for(const entry of cart){if(!await dragonAvailable(env,entry.sku))return json({error:'This pre-order is not available yet. Please check back shortly.'},503);if(!priceId(env,entry.sku))return json({error:`Stripe price missing for ${entry.sku}`},503);if(!entry.item.physical){if(!env.EBOOKS)return json({error:'Ebook storage is not connected'},503);const exists=await env.EBOOKS.head(ebookKey(env,entry.sku));if(!exists)return json({error:'Ebook delivery file has not been uploaded'},503);}}
     await Promise.all(cart.map(entry=>validatePrice(env,entry.sku)));
     if(env.GST_TREATMENT==='registered_inclusive'&&env.TAX_REGISTRATION_VERIFIED!=='true')return json({error:'Tax configuration is incomplete'},503);
@@ -26,8 +26,8 @@ export async function onRequestPost({request,env}){
       params.set('metadata[shipping_plan_version]','1');params.set('metadata[shipping_plan]',shipping.plan);
       if(cart.some(x=>isPending(x.sku)))params.set('custom_text[submit][message]',shipping.plan==='split'?'Pre-order: available books ship first; A Dragon’s Tale ships around 17 December 2026. Ebook release: 24 December 2026, 12:01am Sydney.':'Pre-order: physical books ship together around 17 December 2026. Ebook release: 24 December 2026, 12:01am Sydney.');
       params.set('shipping_address_collection[allowed_countries][0]',shipping.country);
-      params.set('metadata[shipping_version]',shipping.version);params.set('metadata[shipping_country]',shipping.country);params.set('metadata[shipping_grams]',String(shipping.grams));params.set('metadata[shipping_cents]',String(shipping.cents));
-      params.set('custom_text[shipping_address][message]','Your shipping price is for the country selected in your bag. To change country, return to your bag. International customs duties, import taxes or clearance fees may apply; any required prepaid arrangements must be confirmed before ordering.');
+      params.set('metadata[shipping_zone]',String(shipping.zone));params.set('metadata[shipping_region]',shipping.region);params.set('metadata[shipping_version]',shipping.version);params.set('metadata[shipping_country]',shipping.country);params.set('metadata[shipping_grams]',String(shipping.grams));params.set('metadata[shipping_cents]',String(shipping.cents));
+      params.set('custom_text[shipping_address][message]','Your shipping price is for the country selected in your bag. To change country, return to your bag. International recipients may need to pay import taxes, customs duties or clearance fees at destination. These are not included in postage.');
       // The existing flat Australian shipping charge applies once per physical order.
       params.set('shipping_options[0][shipping_rate_data][type]','fixed_amount');
       params.set('shipping_options[0][shipping_rate_data][fixed_amount][currency]','aud');
