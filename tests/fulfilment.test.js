@@ -152,3 +152,41 @@ test('fully discounted ebook completes, sends one pair of emails and allows priv
   for(const changed of [{status:'open'},{amount_total:299},{payment_status:'unpaid'},{payment_intent:'pi_fake'},{metadata:{store:'other'}}])assert.equal(isNoCostOrder({...state.created,...changed}),false);
  }finally{globalThis.fetch=original;db.sql.close();}
 });
+
+for(const country of ['NZ','JP','CA','GB','MX'])test(`international ${country}: Stripe parameters, paid webhook, database and confirmation`,async()=>{
+ const {env,state,fetch,db}=setup(),original=globalThis.fetch;globalThis.fetch=fetch;
+ try{
+  const amounts={NZ:4100,JP:5700,CA:6300,GB:7000,MX:8700};
+  const response=await checkout({env,request:new Request(env.SITE_URL+'/api/checkout',{method:'POST',headers:{Origin:env.SITE_URL},body:JSON.stringify({country,items:[{sku:'beneath-falling-leaves-special-pack',quantity:2},{sku:'wildborn-ebook',quantity:1}],shipping:1,zone:1,grams:0})})});
+  assert.equal(response.status,200);
+  assert.equal(state.params.get('shipping_options[0][shipping_rate_data][fixed_amount][amount]'),String(amounts[country]));
+  assert.deepEqual([...state.params].filter(([k])=>k.startsWith('shipping_address_collection')), [['shipping_address_collection[allowed_countries][0]',country]]);
+  assert.equal(state.params.get('metadata[shipping_grams]'),'1300');
+  state.created.total_details.amount_shipping=amounts[country];state.created.amount_total=7497+amounts[country];state.created.collected_information.shipping_details.address.country=country;
+  const event={id:'evt_international',type:'checkout.session.completed',livemode:false,data:{object:state.created}};
+  // A changed final address is rejected BEFORE stock settlement or order creation.
+  state.created.collected_information.shipping_details.address.country='AU';
+  assert.equal((await webhook({env,request:await eventRequest(env,event)})).status,500);
+  assert.equal(db.sql.prepare('SELECT count(*) n FROM orders').get().n,0);
+  state.created.collected_information.shipping_details.address.country=country;
+  assert.equal((await webhook({env,request:await eventRequest(env,event)})).status,200);
+  assert.equal((await webhook({env,request:await eventRequest(env,event)})).status,200);
+  const stored=JSON.parse(db.sql.prepare('SELECT shipping_json FROM orders').get().shipping_json);
+  assert.equal(stored.shipping_country,country);assert.equal(stored.parcel_grams,1300);assert.equal(stored.shipping_cents,amounts[country]);assert.ok(stored.shipping_zone);assert.equal(stored.address.line1,'Sandbox address');
+  assert.equal(db.sql.prepare('SELECT shipping_total FROM order_payments').get().shipping_total,amounts[country]);
+  assert.equal(state.emails.size,2);const html=state.emails.get(state.created.id+'/customer/v1').html;
+  assert.match(html,/Calculated packed weight: 1300g/);assert.match(html,/Sandbox address/);assert.match(html,/customs duties/);
+ }finally{globalThis.fetch=original;db.sql.close();}
+});
+for(const type of ['checkout.session.expired','checkout.session.async_payment_failed'])test(`international ${type}: release reservations without paid records or emails`,async()=>{
+ const {env,state,fetch,db}=setup(),original=globalThis.fetch;globalThis.fetch=fetch;
+ try{
+  const response=await checkout({env,request:new Request(env.SITE_URL+'/api/checkout',{method:'POST',headers:{Origin:env.SITE_URL},body:JSON.stringify({country:'NZ',items:[{sku:'beneath-falling-leaves-special-pack',quantity:2}]})})});assert.equal(response.status,200);
+  state.created.payment_status='unpaid';
+  const event={id:'evt_unpaid',type,livemode:false,data:{object:state.created}};
+  assert.equal((await webhook({env,request:await eventRequest(env,event)})).status,200);
+  assert.equal(db.sql.prepare('SELECT count(*) n FROM orders').get().n,0);assert.equal(state.emails.size,0);
+  assert.equal(db.sql.prepare("SELECT reserved FROM inventory WHERE sku='beneath-falling-leaves-paperback'").get().reserved,0);
+  assert.equal(db.sql.prepare("SELECT on_hand FROM inventory WHERE sku='beneath-falling-leaves-paperback'").get().on_hand,5);
+ }finally{globalThis.fetch=original;db.sql.close();}
+});

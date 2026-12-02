@@ -3,7 +3,7 @@
   const STORE=window.CD_STORE;
   const $=(sel,root=document)=>root.querySelector(sel);
   const $$=(sel,root=document)=>Array.from(root.querySelectorAll(sel));
-  const money=(cents)=>'A$'+new Intl.NumberFormat('en-AU',{minimumFractionDigits:2,maximumFractionDigits:2}).format(cents/100);
+  const money=(cents)=>'AUD $'+new Intl.NumberFormat('en-AU',{minimumFractionDigits:2,maximumFractionDigits:2}).format(cents/100);
   const key='chris-dean-book-bag-v1';
   let pricesReady=false;
   let checkoutReady=false;
@@ -60,22 +60,23 @@
       $('#cart-subtotal').textContent=money(data.subtotal);
       planField.hidden=!data.shipping?.mixed;
       const blocked=data.shipping&&!data.shipping.allowed;
-      if($('#cart-shipping'))$('#cart-shipping').textContent=blocked?(data.shipping.code==='delivery_choice'?'Choose delivery':'Quote required'):money(data.shipping?.cents||0);
-      if($('#cart-total'))$('#cart-total').textContent=blocked?'Quote required':money(data.total);
-      if($('#shipping-message'))$('#shipping-message').textContent=blocked?data.shipping.message:physical?(data.shipping.plan==='split'?'Two dispatches; 50% shipping supplement included.':'Tracked shipping, charged once per order. Promo codes can be entered at Stripe Checkout.'):'Digital delivery — no shipping address or postage required.';
+      if($('#cart-shipping'))$('#cart-shipping').textContent=blocked?(data.shipping.code==='delivery_choice'?'Choose delivery':'Unavailable'):money(data.shipping?.cents||0);
+      if($('#cart-total'))$('#cart-total').textContent=blocked?'Unavailable':money(data.total);
+      if($('#shipping-message'))$('#shipping-message').textContent=blocked?data.shipping.message:physical?(data.shipping.plan==='split'?'Two dispatches; 50% shipping supplement included.':(country==='AU'?'Tracked shipping, charged once per order.':'Australia Post International Standard tracked. '+data.shipping.grams+'g packed weight. Import taxes, customs duties or clearance fees may be payable at destination.')):'Digital delivery — no shipping address or postage required.';
       if(blocked&&data.shipping.code!=='delivery_choice'&&$('#shipping-enquiry')){
         const link=$('#shipping-enquiry');link.hidden=false;
-        link.href='mailto:chris@chrisdeanbooks.com?subject='+encodeURIComponent('International shipping quote — '+Object.keys(cart).map(sku=>STORE.products[sku].title+' '+STORE.products[sku].format).join(', '))+'&body='+encodeURIComponent('Delivery country: '+country+'\n\n'+Object.entries(cart).map(([sku,q])=>STORE.products[sku].title+' — '+STORE.products[sku].format+' × '+q).join('\n'));
+        link.href='mailto:chris@chrisdeanbooks.com?subject='+encodeURIComponent('Shipping enquiry — '+Object.keys(cart).map(sku=>STORE.products[sku].title+' '+STORE.products[sku].format).join(', '))+'&body='+encodeURIComponent('Delivery country: '+country+'\n\n'+Object.entries(cart).map(([sku,q])=>STORE.products[sku].title+' — '+STORE.products[sku].format+' × '+q).join('\n'));
       }
       quoteReady=!blocked;button.disabled=!!blocked;button.style.opacity=blocked?'.52':'1';button.style.cursor=blocked?'not-allowed':'pointer';
-      $('#checkout-note').textContent=blocked?'Your bag is saved. Requesting a quote does not place an order or take payment.':'';
+      $('#checkout-note').textContent=blocked?'Your bag is saved. Please adjust your delivery choice or physical items to continue.':'';
     }catch(err){if(sequence===quoteSequence)$('#checkout-note').textContent=err.message;}
   }
   $('#delivery-country')?.addEventListener('change',updateShipping);
   async function loadCountries(){
-    const select=$('#delivery-country');if(!select)return;
+    const select=$('#delivery-country');if(!select)return;const previous=select.value;
     try{const res=await fetch('/api/shipping-quote',{cache:'no-store'});if(!res.ok)return;const data=await res.json();
-      if(Array.isArray(data.countries))select.innerHTML=data.countries.map(c=>'<option value="'+escapeHtml(c.code)+'">'+escapeHtml(c.name)+'</option>').join('')+'<option value="OTHER">Other destination — request a quote</option>';
+      if(Array.isArray(data.countries))select.innerHTML=data.countries.map(c=>'<option value="'+escapeHtml(c.code)+'">'+escapeHtml(c.name)+(c.available===false?' — unavailable':'')+'</option>').join('')+'<option value="OTHER">Other destination — unavailable</option>';
+      select.value=previous||'AU';updateShipping();
     }catch{}
   }
   async function checkout(){const button=$('#checkout-button');const note=$('#checkout-note');if(!checkoutReady||!quoteReady)return;button.disabled=true;button.textContent='Opening secure checkout…';note.textContent='';try{
