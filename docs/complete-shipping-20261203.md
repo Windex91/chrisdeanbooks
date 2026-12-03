@@ -1,0 +1,47 @@
+# Expanded shipping implementation checkpoint — 3 December 2026
+
+Status: **development, not deployed or ready for production**. Supersedes the scope of PR #5. Production remains unchanged.
+
+## Implemented and tested in isolation
+
+- Server-only configuration with immutable D1 versions and a compare-and-swap active version. Additive migration `20261203_shipping.sql`; no stock/order deletion.
+- Private admin configuration forms and non-charging quote test endpoint, behind existing Access authentication and CSRF validation.
+- Dimension-aware guillotine carton packing with product rotation and disjoint spaces. Compares single-carton-type and mixed candidates; selects cheapest priceable candidate. Heuristic, not a guarantee of mathematically optimal 3D packing.
+- Configured carton tare, product/Special Pack weight, domestic 21kg/international 19kg working limits, carrier dimension/girth checks, lower country limits.
+- Up to three physical books AU $12.95; bulk carrier pricing with $12.95 floor. Digital exclusions.
+- Australia Post PAC adapter (AUTH-KEY secret `AUSPOST_PAC_API_KEY`), timeout, validation, fail-closed errors; verified dated postcode-specific domestic fallback support.
+- Official International Standard Table 37 effective 1 September 2026, all 500g brackets to20kg; fixed retail small-parcel prices preserved. Large international prices use 10% allowance and ceiling to whole AUD, never below the last fixed bracket.
+- Per-component customs data/rules with expiry, shipment-wide US value limit, separate duties/taxes/processing, absorbed AUD169c clearance per US parcel.
+- Missing dimensions, unsupported customs methods, unverified FX or missing carrier prices refuse the quote. No fake production measurements or zero-duty declarations seeded.
+
+## Not yet integrated/completed
+
+- Public checkout still uses the preceding 1.5kg implementation. New engine is used only by the private admin test route; public shopping cart, Checkout and webhook need migration to persisted quote snapshots.
+- Postcode-priced Checkout must enforce final address BEFORE capture/payment, not merely reject a paid webhook. Current hosted country-only restriction is insufficient. Evaluate supported Stripe collected shipping address/server-only permissions or embedded address-update flow; preserve discounts and payment methods.
+- Real PAC key tests, local postcode validation and current destination-specific limits still needed.
+- Production packaging catalogue, per-title dimensions/customs and source-backed customs rates are missing.
+- Non-US prepaid taxes/fees are not implemented; engine rejects them. US duty rates must be verified per SKU, including publication exemption where applicable; no commercial landed-cost API entitlement assumed.
+- Shipping snapshots, per-parcel tracking, actual expense entry, dispatch email notifications and public cart postcode/customs UI remain to wire up.
+- Signed/paid webhook replay against versioned shipping snapshot, provider sandbox payments and browser mobile QA remain.
+- No database migration has been applied remotely. No paid subscription, real charge, postage purchase or Zonos payment made.
+
+## Required owner inputs (one consolidated request)
+
+1. Dispatch postcode.
+2. Per-title length × width × thickness in mm; confirm which title the supplied 5×8 inch/200-page/groundwood description describes, and manufacture location for each.
+3. Actual padded mailer/carton types: usable internal dimensions, packed external dimensions, empty weight including protection and approximate packaging cost. For Special Packs, assembled dimensions with contents/protection.
+4. Australia Post PAC key placed securely in Cloudflare secret `AUSPOST_PAC_API_KEY` (preview and production), subject to free access confirmed during signup; do not post key in chat. No arbitrary domestic fallback prices can replace missing postcode routes.
+5. Special Pack component materials, manufacture countries, declared-value allocation and Zonos classifications/assessments; these can remain unavailable for affected destinations while ordinary paperbacks are configured.
+6. Zonos Item Quoter assessment for each paperback and any taxable components, including current postal duty/processing breakdown and confirmation whether the 10% fee applies to the $1.69 clearance itself.
+
+## Sources
+
+- https://auspost.com.au/content/dam/auspost_corp/media/documents/australia-post-rates-determination.pdf (Table37)
+- https://auspost.com.au/personal/sending/sending-guidelines/size-weight-guidelines
+- https://developers.auspost.com.au/apis/pac/reference/postage-parcel-domestic-calculate
+- https://developers.auspost.com.au/apis/pac/reference/postage-parcel-international-calculate
+- https://zonos.com/docs/postal/tools-for-shippers/dashboard-lite/verified-account
+- https://zonos.com/docs/postal/shipping-via-posts/zonos-and-australia-post/verified-accounts/what-you-can-do
+- https://content.govdelivery.com/accounts/USDHSCBP/bulletins/421d887 (publication exemption; do not apply blanket Australia12.5% tariff)
+
+Tests use synthetic measurements/rates strictly inside test fixtures; passing these is not a claim of live carrier, customs, payment or email verification.
