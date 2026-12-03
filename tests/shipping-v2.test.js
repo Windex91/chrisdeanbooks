@@ -11,7 +11,7 @@ const cart=(q=1,s=sku)=>cleanCart({items:[{sku:s,quantity:q}]});
 function config(){const c=structuredClone(DEFAULT_SHIPPING_SETTINGS);c.originPostcode='2000';for(const p of Object.values(c.products)){p.dimensionsMm=[203,127,20];p.customs=[{description:'Printed fiction book',hs:'490199',usHts:'4901990093',origin:'AU',valueBps:10000,destinations:{US:{dutyBps:0,taxBps:0,otherCents:0,taxBase:'goods',source:'Synthetic test fixture',verifiedUntil:'2026-12-31'}}}];}c.packaging=[{id:'test-carton',name:'Synthetic carton',enabled:true,innerMm:[410,260,210],outerMm:[430,280,230],tareGrams:500,maxGrams:21000,costCents:100},{id:'test-mailer',name:'Synthetic mailer',enabled:true,innerMm:[210,140,90],outerMm:[220,150,100],tareGrams:100,maxGrams:1500,costCents:50}];c.zonos.audToUsd=0.7;c.zonos.fxVerifiedAt='2026-12-03T00:00:00Z';return c;}
 const postage=async p=>({cents:2000+Math.ceil(p.grams/1000)*200,source:'synthetic test carrier'});
 const quote=(q=1,country='AU',c=config(),s=sku)=>calculateShipping({cart:cart(q,s),country,postcode:'3000',config:c,version:'test',now,getPostage:postage});
-test('new default settings are valid but do not invent dimensions or postage rates',()=>{validateShippingSettings(DEFAULT_SHIPPING_SETTINGS);assert.equal(DEFAULT_SHIPPING_SETTINGS.packaging.length,0);assert.equal(DEFAULT_SHIPPING_SETTINGS.products[sku].dimensionsMm,null);assert.equal(DEFAULT_SHIPPING_SETTINGS.countries.US.enabled,true);});
+test('new default settings are valid but do not invent dimensions or postage rates',()=>{validateShippingSettings(DEFAULT_SHIPPING_SETTINGS);assert.equal(DEFAULT_SHIPPING_SETTINGS.packaging.length,3);assert.equal(DEFAULT_SHIPPING_SETTINGS.products[sku].dimensionsMm,null);assert.equal(DEFAULT_SHIPPING_SETTINGS.countries.US.enabled,true);});
 for(const q of [1,2,3])test(`${q} physical books have $12.95 domestic shipping`,async()=>assert.equal((await quote(q)).shippingCents,1295));
 for(const q of [4,10,20,30,50,100])test(`${q} books get carrier-priced compliant parcels without an arbitrary quantity cap`,async()=>{const r=await quote(q);assert.equal(r.parcels.flatMap(p=>p.contents).reduce((n,l)=>n+l.quantity,0),q);assert.ok(r.shippingCents>=1295);assert.ok(r.parcels.every(p=>p.grams<=21000));if(q===100)assert.ok(r.parcels.length>1);});
 test('bulk domestic prices never go below flat rate',async()=>{const r=await calculateShipping({cart:cart(4),country:'AU',postcode:'3000',config:config(),version:'t',now,getPostage:async()=>({cents:100,source:'test'})});assert.equal(r.shippingCents,1295);});
@@ -22,7 +22,7 @@ test('100-book international order uses multiple compliant cartons and clearance
 test('transition to carrier rates never undercuts largest fixed bracket',async()=>{const c=config();c.packaging=c.packaging.filter(p=>p.id==='test-carton');const r=await calculateShipping({cart:cart(10),country:'NZ',config:c,version:'t',now,getPostage:async()=>({cents:100,source:'test'})});assert.equal(r.shippingCents,4100);});
 test('digital-only orders bypass physical metadata, customs and carrier',async()=>assert.equal(await calculateShipping({cart:cart(1,'wildborn-ebook'),country:'US',config:DEFAULT_SHIPPING_SETTINGS,version:'t',getPostage:()=>{throw Error('must not call');}}),null));
 test('mixed ebook does not change parcel weight',async()=>{const c=config(),a=await quote();const b=await calculateShipping({cart:cleanCart({items:[{sku,quantity:1},{sku:'wildborn-ebook',quantity:1}]}),country:'AU',postcode:'3000',config:c,version:'t',now,getPostage:postage});assert.equal(a.grams,b.grams);});
-test('missing product measurements and customs fail closed',async()=>{await assert.rejects(quote(1,'AU',DEFAULT_SHIPPING_SETTINGS),/dimensions/);const c=config();c.products[sku].customs=[];await assert.rejects(quote(1,'US',c),/Customs|cleared/);});
+test('missing product measurements and customs fail closed',async()=>{const missing=structuredClone(DEFAULT_SHIPPING_SETTINGS);missing.packaging=[];await assert.rejects(quote(1,'AU',missing),/fit|dimensions/);const c=config();c.products[sku].customs=[];await assert.rejects(quote(1,'US',c),/Customs|cleared/);});
 test('dimensions prevent volume-only false fit',()=>{const c=config();c.products[sku].dimensionsMm=[1000,10,10];assert.throws(()=>parcelCandidates(cart(),'AU',c),/fit safely/);});
 test('unknown countries, expired FX and shipment-level customs threshold fail closed',async()=>{await assert.rejects(quote(1,'ZZ'),/supported/);const c=config();c.zonos.fxVerifiedAt='2020-01-01';await assert.rejects(quote(1,'US',c),/exchange|cleared/);c.zonos.fxVerifiedAt='2026-12-03';await assert.rejects(quote(1000,'US',c),/value limit|cleared/);});
 test('nonzero duties and processing are separate from absorbed clearance',async()=>{const c=config();c.products[sku].customs[0].destinations.US.dutyBps=1000;const r=await quote(1,'US',c);assert.equal(r.customs.dutyCents,180);assert.equal(r.customs.processingCents,18);assert.equal(r.prepaidCents,198);assert.equal(r.shippingCents,3400);});
@@ -44,4 +44,21 @@ test('shipping settings versions persist, reject stale writes, preserve old vers
  const request=new Request('https://chrisdeanbooks.com/api/admin/shipping-settings',{method:'POST',headers:{Origin:'https://evil.example','Content-Type':'application/json','X-Admin-Request':'1'},body:JSON.stringify({expectedVersion:v2,config:c})});
  assert.equal((await adminApi({request,env:{ORDERS:db,SITE_URL:'https://chrisdeanbooks.com'},data:{adminEmail:'owner@example.com'}})).status,403);
  assert.equal((await adminApi({request:new Request('https://chrisdeanbooks.com/api/admin/shipping-settings'),env:{ORDERS:db},data:{}})).status,403);sql.close();
+});
+
+for(const [quantity,size] of [[1,'small'],[2,'medium'],[3,'large'],[4,'large']])test(`owner-confirmed ${quantity}-book fit uses ${size} mailer without thickness`,async()=>{
+ const c=structuredClone(DEFAULT_SHIPPING_SETTINGS),plans=parcelCandidates(cart(quantity),'AU',c);
+ const one=plans.filter(p=>p.length===1);assert.ok(one.some(p=>p[0].packagingId===`owner-${size}-mailer`));
+ if(quantity<=3){const q=await quote(quantity,'AU',c);assert.equal(q.shippingCents,1295);assert.equal(q.parcels.length,1);assert.equal(q.grams,quantity*240+100);}
+});
+test('confirmed mailer capacities never exceed four books and exclude ebooks',()=>{
+ const c=structuredClone(DEFAULT_SHIPPING_SETTINGS),mixed=cleanCart({items:[{sku,quantity:9},{sku:'wildborn-ebook',quantity:1}]});
+ for(const plan of parcelCandidates(mixed,'NZ',c)){assert.equal(plan.reduce((n,p)=>n+p.books,0),9);assert.ok(plan.every(p=>p.books<=4));assert.ok(plan.every(p=>p.dimensionsMm===null&&p.cubicGrams===null));}
+});
+test('unknown domestic parcel dimensions cannot be replaced by a cheap fallback',async()=>{
+ const c=config(),p={grams:500,cubicGrams:null,dimensionsMm:null};c.fallbackRates=[{country:'AU',fromPostcode:'2000',toPostcodes:['3000'],maxGrams:1000,cents:100,source:'test',effectiveDate:'2026-01-01',validUntil:'2027-01-01'}];
+ assert.equal(verifiedFallback(p,'AU','3000',c,now),null);await assert.rejects(carrierPostage(p,'AU','3000',c,{AUSPOST_PAC_API_KEY:'test'},()=>{throw Error('must not request guessed dimensions');}),/mailer dimensions/);
+});
+test('confirmed Special Pack mailer fit keeps the extra 100g per pack',async()=>{
+ const q=await quote(2,'AU',structuredClone(DEFAULT_SHIPPING_SETTINGS),'wildborn-special-pack');assert.equal(q.grams,780);assert.equal(q.books,2);assert.equal(q.parcels.length,1);
 });

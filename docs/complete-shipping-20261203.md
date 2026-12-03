@@ -12,14 +12,14 @@ Status: **development, not deployed or ready for production**. Supersedes the sc
 - Australia Post PAC adapter (AUTH-KEY secret `AUSPOST_PAC_API_KEY`), timeout, validation, fail-closed errors; verified dated postcode-specific domestic fallback support.
 - Official International Standard Table 37 effective 1 September 2026, all 500g brackets to20kg; fixed retail small-parcel prices preserved. Large international prices use 10% allowance and ceiling to whole AUD, never below the last fixed bracket.
 - Per-component customs data/rules with expiry, shipment-wide US value limit, separate duties/taxes/processing, absorbed AUD169c clearance per US parcel.
-- Missing dimensions, unsupported customs methods, unverified FX or missing carrier prices refuse the quote. No fake production measurements or zero-duty declarations seeded.
+- Missing measured dimensions OR owner-confirmed book-count fit, unsupported customs methods, unverified FX or missing carrier prices refuse the quote. Unknown mailer dimensions cannot be used for domestic cubic-weight pricing or weight-only domestic fallback. No fake production measurements or zero-duty declarations seeded.
 
 ## Not yet integrated/completed
 
 - Public checkout still uses the preceding 1.5kg implementation. New engine is used only by the private admin test route; public shopping cart, Checkout and webhook need migration to persisted quote snapshots.
 - Postcode-priced Checkout must enforce final address BEFORE capture/payment, not merely reject a paid webhook. Current hosted country-only restriction is insufficient. Evaluate supported Stripe collected shipping address/server-only permissions or embedded address-update flow; preserve discounts and payment methods.
 - Real PAC key tests, local postcode validation and current destination-specific limits still needed.
-- Production packaging catalogue, per-title dimensions/customs and source-backed customs rates are missing.
+- Owner-confirmed mailer capacities replace per-title thickness requirements; domestic bulk carrier pricing still requires external packed mailer dimensions. Source-backed customs rules remain incomplete.
 - Non-US prepaid taxes/fees are not implemented; engine rejects them. US duty rates must be verified per SKU, including publication exemption where applicable; no commercial landed-cost API entitlement assumed.
 - Shipping snapshots, per-parcel tracking, actual expense entry, dispatch email notifications and public cart postcode/customs UI remain to wire up.
 - Signed/paid webhook replay against versioned shipping snapshot, provider sandbox payments and browser mobile QA remain.
@@ -28,8 +28,8 @@ Status: **development, not deployed or ready for production**. Supersedes the sc
 ## Required owner inputs (one consolidated request)
 
 1. Dispatch postcode confirmed: **2330** (now the default for new shipping configurations). Existing saved configurations are not overwritten.
-2. All titles confirmed 5 × 8 inches (127 × 203.2 mm trim). Beneath Falling Leaves: 484 groundwood pages; Wildborn: 297 groundwood pages; The Glass Tapestry: 220 pages; A Dragon’s Tale: 200 pages. Books manufactured in Sydney, Australia. **Measured thickness per title is still required**; page counts are descriptive and must not be converted into assumed shipping dimensions.
-3. Owner uses Australia Post padded mailers for up to four books; larger-order packaging is not selected yet. Still required for actual padded mailer/carton types: usable internal dimensions, packed external dimensions, empty weight including protection and approximate packaging cost. For Special Packs, assembled dimensions with contents/protection.
+2. All titles confirmed 5 × 8 inches (127 × 203.2 mm trim). Beneath Falling Leaves: 484 groundwood pages; Wildborn: 297 groundwood pages; The Glass Tapestry: 220 pages; A Dragon’s Tale: 200 pages. Books manufactured in Sydney, Australia. Owner explicitly waived book thickness on 4 December and confirmed capacity: 1 book per small mailer, 2 per medium, up to 4 per large. The new planner accepts this count-based fit without fabricating dimensions.
+3. Owner-confirmed small/medium/large mailer capacities are implemented with the existing 100g packaging allowance per parcel, plus 100g per Special Pack. Larger baskets can be allocated over multiple mailers in development. For carrier-priced domestic orders, packed external mailer dimensions remain necessary because PAC requires them; book thickness is not required. Cartons are optional future alternatives. Still required where applicable: usable internal dimensions, packed external dimensions, empty weight including protection and approximate packaging cost. For Special Packs, assembled dimensions with contents/protection.
 4. Read-only Cloudflare dashboard check on 4 December (Sydney) confirmed `AUSPOST_PAC_API_KEY` exists as a Secret in both Production and Preview. Secret values were not inspected. A successful authenticated carrier quote still needs verification. Never post the key in chat. No arbitrary domestic fallback prices can replace missing postcode routes.
 5. Special Pack component materials, manufacture countries, declared-value allocation and Zonos classifications/assessments; these can remain unavailable for affected destinations while ordinary paperbacks are configured.
 6. Zonos Item Quoter assessment for each paperback and any taxable components, including current postal duty/processing breakdown and confirmation whether the 10% fee applies to the $1.69 clearance itself.
