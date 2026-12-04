@@ -1,5 +1,6 @@
 import {dragonAvailable,isPending,DRAGON_EBOOK} from '../../lib/preorders.js';
-import {quoteDelivery} from '../../lib/preorder-shipping.js';
+import {checkoutDelivery,shippingV2,deliveryAddress,saveShippingSnapshot,attachShippingSnapshot,applyFixedDelivery} from '../../lib/shipping-checkout.js';
+import {ShippingError} from '../../lib/shipping-settings.js';
 import {ITEMS,checkoutAllowed,stripeMode,validatePrice,json,cleanCart,shippingForCart,priceId,ebookKey,siteUrl,checkoutOriginAllowed,reserveInventory,attachCheckoutSession,releaseInventory,StockUnavailableError} from '../../lib/commerce.js';
 export async function onRequestPost({request,env}){
   try{
@@ -11,8 +12,11 @@ export async function onRequestPost({request,env}){
     const raw=await request.text();if(raw.length>8000)return json({error:'Cart request too large'},413);
     let body;try{body=JSON.parse(raw);}catch{return json({error:'Invalid cart'},400);}
     const cart=cleanCart(body);const hasPhysical=cart.some(x=>x.item.physical);
-    const shipping=quoteDelivery(cart,body.country||'AU',body.shippingPlan);
+    const shipping=await checkoutDelivery(env,cart,body);
+    const v2=shippingV2(env)&&hasPhysical;
     if(shipping&&!shipping.allowed)return json({error:shipping.message,shippingUnavailable:true},422);
+    const address=v2?deliveryAddress(body,shipping):null;
+    if(v2&&body.quotedDeliveryCents!==shipping.cents)return json({error:'Shipping has changed. Refresh your bag before paying.'},409);
     for(const entry of cart){if(!await dragonAvailable(env,entry.sku))return json({error:'This pre-order is not available yet. Please check back shortly.'},503);if(!priceId(env,entry.sku))return json({error:`Stripe price missing for ${entry.sku}`},503);if(!entry.item.physical){if(!env.EBOOKS)return json({error:'Ebook storage is not connected'},503);const exists=await env.EBOOKS.head(ebookKey(env,entry.sku));if(!exists)return json({error:'Ebook delivery file has not been uploaded'},503);}}
     await Promise.all(cart.map(entry=>validatePrice(env,entry.sku)));
     if(env.GST_TREATMENT==='registered_inclusive'&&env.TAX_REGISTRATION_VERIFIED!=='true')return json({error:'Tax configuration is incomplete'},503);
@@ -20,6 +24,8 @@ export async function onRequestPost({request,env}){
     // unpaid sessions after one hour; the signed expired webhook releases them.
     const expiresAt=Math.floor(Date.now()/1000)+3600;
     const reservationId=await reserveInventory(env.ORDERS,cart,expiresAt);
+    let shippingQuoteId=null;
+    if(v2){try{shippingQuoteId=await saveShippingSnapshot(env.ORDERS,reservationId,expiresAt,cart,shipping,address);}catch(e){await releaseInventory(env.ORDERS,reservationId);throw e;}}
     const params=new URLSearchParams();params.set('mode','payment');params.set('allow_promotion_codes','true');params.set('success_url',origin+'/success/?session_id={CHECKOUT_SESSION_ID}');params.set('cancel_url',origin+'/cancel/');params.set('customer_creation','always');params.set('integration_identifier','chris_dean_books_qmvbzkrt');params.set('adaptive_pricing[enabled]','false');params.set('metadata[store]','chris-dean-books');params.set('metadata[reservation_id]',reservationId);params.set('expires_at',String(expiresAt));if(env.GST_TREATMENT==='registered_inclusive'){if(env.TAX_REGISTRATION_VERIFIED!=='true')throw Error('Tax registration not verified');params.set('automatic_tax[enabled]','true');}params.set('metadata[gst_treatment]',env.GST_TREATMENT||'sandbox_only');
     cart.forEach((entry,i)=>{params.set(`line_items[${i}][price]`,priceId(env,entry.sku));params.set(`line_items[${i}][quantity]`,String(entry.quantity));});
     if(hasPhysical){
@@ -35,6 +41,7 @@ export async function onRequestPost({request,env}){
       params.set('shipping_options[0][shipping_rate_data][display_name]',shipping.displayName);
       if(env.GST_TREATMENT==='registered_inclusive')params.set('shipping_options[0][shipping_rate_data][tax_behavior]','inclusive');
     }
+    if(v2){params.set('metadata[shipping_quote_id]',shippingQuoteId);applyFixedDelivery(params,address);}
     if(!hasPhysical&&cart.some(x=>x.sku===DRAGON_EBOOK&&isPending(x.sku)))params.set('custom_text[submit][message]','Ebook pre-order: charged today; private download emailed from 24 December 2026 at 12:01am Sydney.');
     let session;
     try{
@@ -51,7 +58,7 @@ export async function onRequestPost({request,env}){
       // until a signed expiry/failure event or manual reconciliation.
       throw e;
     }
-    try{await attachCheckoutSession(env.ORDERS,reservationId,session.id);}
+    try{await attachCheckoutSession(env.ORDERS,reservationId,session.id);if(v2)await attachShippingSnapshot(env.ORDERS,shippingQuoteId,session.id);}
     catch(error){
       // Do not hand out a payment URL unless its stock reservation was saved.
       // Ask Stripe to expire the session before releasing inventory. On failure,
@@ -65,5 +72,5 @@ export async function onRequestPost({request,env}){
       throw error;
     }
     return json({url:session.url});
-  }catch(e){console.error('Checkout issue:',e.name);const invalid=/Invalid cart|Maximum quantity/.test(e.message);return json({error:e instanceof StockUnavailableError?e.message:invalid?e.message:'Checkout could not be started. Please try again or contact the author.'},e instanceof StockUnavailableError?409:invalid?400:503);}
+  }catch(e){console.error('Checkout issue:',e.name);const invalid=/Invalid cart|Maximum quantity/.test(e.message);return json({error:e instanceof ShippingError?e.message:e instanceof StockUnavailableError?e.message:invalid?e.message:'Checkout could not be started. Please try again or contact the author.'},e instanceof ShippingError?422:e instanceof StockUnavailableError?409:invalid?400:503);}
 }

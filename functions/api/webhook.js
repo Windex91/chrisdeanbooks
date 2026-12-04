@@ -1,4 +1,5 @@
 import {DRAGON_EBOOK,EBOOK_RELEASE,deliveryNote} from '../../lib/preorders.js';
+import {verifyShippingSnapshot} from '../../lib/shipping-checkout.js';
 import {verifyShippingSession,shippingRecord} from '../../lib/shipping.js';
 import {customerOrderEmail,ownerOrderEmail} from '../../lib/order-emails.js';
 import {verifyStripeSignature,json,lineItems,purchasedSkus,siteUrl,settleInventory,releaseInventory,stripeMode,ITEMS,isNoCostOrder} from '../../lib/commerce.js';
@@ -11,7 +12,7 @@ export async function onRequestPost({request,env}){
   let event;try{event=JSON.parse(payload);}catch{return json({error:'Invalid event JSON'},400);}
   try{
     if(event.livemode!==stripeMode(env))return json({error:'Wrong event mode'},400);
-    const session=event.data?.object;
+    let session=event.data?.object;
     if(['charge.refunded','charge.dispute.created'].includes(event.type)){
       if(session?.payment_intent)await env.ORDERS.prepare('INSERT OR REPLACE INTO revoked_payments (payment_intent,reason,event_id) VALUES (?,?,?)').bind(session.payment_intent,event.type,event.id).run();
       return json({received:true});
@@ -28,8 +29,9 @@ export async function onRequestPost({request,env}){
     if(!items.length||items.length!==lines.length||session.currency!=='aud')throw Error('Unrecognised paid order');
     for(const item of items){if(item.quantity>ITEMS[item.sku].maxQuantity)throw Error('Invalid paid quantity');}
     const email=session.customer_details?.email||session.customer_email;if(!email)throw Error('Missing customer email');
+    if(session.metadata.shipping_version==='v2')session=await verifyShippingSnapshot(env,session,items);
+    else verifyShippingSession(session,items);
     const address=session.collected_information?.shipping_details||session.shipping_details||null;
-    verifyShippingSession(session,items);
     await settleInventory(env.ORDERS,session.metadata.reservation_id,session.id);
     await env.ORDERS.batch([
       env.ORDERS.prepare('INSERT OR IGNORE INTO orders (session_id,email,items_json,shipping_json) VALUES (?,?,?,?)').bind(session.id,email,JSON.stringify(items),JSON.stringify(address?{...shippingRecord(session),delivery_note:deliveryNote(session,items)}:null)),

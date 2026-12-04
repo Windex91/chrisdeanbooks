@@ -45,3 +45,11 @@ Status: **development, not deployed or ready for production**. Supersedes the sc
 - https://content.govdelivery.com/accounts/USDHSCBP/bulletins/421d887 (publication exemption; do not apply blanket Australia12.5% tariff)
 
 Tests use synthetic measurements/rates strictly inside test fixtures; passing these is not a claim of live carrier, customs, payment or email verification.
+
+## Checkout integration checkpoint — 4 December 2026
+
+New shipping engine is gated behind SHIPPING_ENGINE_V2=true; production remains unchanged. Delivery address is collected before quoting and passed server-side to PaymentIntent shipping, with no second editable Checkout shipping address. Shipping snapshots are persisted before redirect and checked before fulfilment. Public assets updated with a new script version.
+
+Validation: 131 automated tests passed; Wrangler Pages Functions build passed. Real Stripe sandbox hosted Checkout test completed using a Stripe test card: AUD17.99 goods + AUD12.95 shipping = AUD30.94. Session cs_test_b06lqyd5XMy0gmHC9wEWL8opWjIhZxQsW3GgC2ewBMm7iIWGlQeTCAdZRY is complete/paid; PaymentIntent succeeded and retained the server-supplied AU delivery address. Promotion field and card/Klarna/Zip choices were displayed; only card was exercised. No real charge, website inventory adjustment or customer fulfilment was triggered by that standalone provider test.
+
+Still required before production activation: preview migration/configuration and complete deployed end-to-end checkout/webhook/email tests; real PAC quotes; verified SKU customs/US tariff and Zonos configuration; packed external dimensions for domestic PAC-priced mailers (book thickness is not required). Default customs arrays remain empty and must not be mistaken for verified zero-duty declarations. Existing feature flag must remain disabled until those checks succeed.

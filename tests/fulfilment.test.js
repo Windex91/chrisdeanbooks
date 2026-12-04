@@ -15,9 +15,10 @@ function database(){
  const sql=new DatabaseSync(':memory:');sql.exec(readFileSync(new URL('../db_schema.sql',import.meta.url),'utf8'));
  const db={sql,prepare(query){return {args:[],bind(...args){this.args=args;return this;},async first(){return sql.prepare(query).get(...this.args)||null;},async all(){return {results:sql.prepare(query).all(...this.args)};},async run(){return this.execute();},execute(){return {meta:{changes:Number(sql.prepare(query).run(...this.args).changes)}};}};},async batch(stmts){sql.exec('BEGIN');try{const out=stmts.map(s=>s.execute());sql.exec('COMMIT');return out;}catch(e){sql.exec('ROLLBACK');throw e;}}};return db;
 }
-function setup(){
+function setup(v2=false){
  const db=database();db.sql.exec("UPDATE inventory SET on_hand=5");
- const env={ORDERS:db,SHOP_ENABLED:'true',STRIPE_MODE:'sandbox',GST_TREATMENT:'not_registered',SITE_URL:'https://sandbox.example.com',STRIPE_SECRET_KEY:'sk_test_fixture',STRIPE_WEBHOOK_SECRET:'whsec_fixture',RESEND_API_KEY:'re_fixture',RESEND_FROM_ADDRESS:'orders@example.com',SHOP_OWNER_EMAIL:'author@example.com',DOWNLOAD_TOKEN_SECRET:'fixture-only-012345678901234567890123456789',EBOOKS:{head:async()=>({}),get:async key=>({body:new Blob(['private EPUB '+key])})}};
+ if(v2)db.sql.exec(readFileSync(new URL('../migrations/20261203_shipping.sql',import.meta.url),'utf8'));
+ const env={SHIPPING_ENGINE_V2:String(v2),ORDERS:db,SHOP_ENABLED:'true',STRIPE_MODE:'sandbox',GST_TREATMENT:'not_registered',SITE_URL:'https://sandbox.example.com',STRIPE_SECRET_KEY:'sk_test_fixture',STRIPE_WEBHOOK_SECRET:'whsec_fixture',RESEND_API_KEY:'re_fixture',RESEND_FROM_ADDRESS:'orders@example.com',SHOP_OWNER_EMAIL:'author@example.com',DOWNLOAD_TOKEN_SECRET:'fixture-only-012345678901234567890123456789',EBOOKS:{head:async()=>({}),get:async key=>({body:new Blob(['private EPUB '+key])})}};
  for(const [sku,item] of Object.entries(ITEMS))env[item.priceVariable]='price_'+sku;
  const state={emails:new Map(),created:null,refunded:false,failOwner:false};
  const response=data=>new Response(JSON.stringify(data));
@@ -32,10 +33,11 @@ function setup(){
    const id=new URL(url).pathname.split('/').pop(),sku=Object.keys(ITEMS).find(k=>priceId(env,k)===id),item=ITEMS[sku];
    return response({active:true,livemode:false,type:'one_time',currency:'aud',unit_amount:item.expectedCents,product:{active:true,metadata:{site_sku:sku}}});
   }
-  if(url.includes('/payment_intents/'))return response({status:'succeeded',livemode:false,latest_charge:{paid:true,refunded:state.refunded,disputed:false,amount_refunded:state.refunded?299:0}});
+  if(url.includes('/payment_intents/'))return response({shipping:state.paymentShipping,status:'succeeded',livemode:false,latest_charge:{paid:true,refunded:state.refunded,disputed:false,amount_refunded:state.refunded?299:0}});
   if(options.method==='POST'&&url.endsWith('/checkout/sessions')){
    const p=new URLSearchParams(options.body);assert.equal(p.has('payment_method_types[0]'),false);assert.equal(p.get('allow_promotion_codes'),'true');assert.equal(p.has('automatic_tax[enabled]'),false);
    state.params=p;state.created={id:'cs_test_integration123456',livemode:false,created:Math.floor(Date.now()/1000),metadata:{store:p.get('metadata[store]'),gst_treatment:p.get('metadata[gst_treatment]'),reservation_id:p.get('metadata[reservation_id]'),...Object.fromEntries([...p].filter(([k])=>k.startsWith('metadata[shipping_')).map(([k,v])=>[k.slice(9,-1),v]))},mode:'payment',payment_status:'paid',payment_intent:'pi_test_integration',currency:'aud',amount_total:8792,total_details:{amount_shipping:1295,amount_tax:0},customer_details:{email:'reader@example.com',name:'Test Reader'},collected_information:{shipping_details:{name:'Test Reader',address:{line1:'Sandbox address',country:'AU',postal_code:'2000'}}}};
+   if(v2){state.created.collected_information=null;state.created.total_details.amount_shipping=Number(p.get('metadata[shipping_cents]'));state.paymentShipping={name:p.get('payment_intent_data[shipping][name]'),address:Object.fromEntries(['line1','line2','city','state','postal_code','country'].map(k=>[k,p.get('payment_intent_data[shipping][address]['+k+']')||'']))};}
    return response({...state.created,url:'https://checkout.stripe.com/c/pay/test'});
   }
   if(url.includes('/line_items'))return response({data:state.lines||[{price:{id:env.STRIPE_PRICE_BENEATH_FALLING_LEAVES_SPECIAL_PACK},quantity:2},{price:{id:env.STRIPE_PRICE_WILDBORN_EBOOK},quantity:1}]});
@@ -188,5 +190,42 @@ for(const type of ['checkout.session.expired','checkout.session.async_payment_fa
   assert.equal(db.sql.prepare('SELECT count(*) n FROM orders').get().n,0);assert.equal(state.emails.size,0);
   assert.equal(db.sql.prepare("SELECT reserved FROM inventory WHERE sku='beneath-falling-leaves-paperback'").get().reserved,0);
   assert.equal(db.sql.prepare("SELECT on_hand FROM inventory WHERE sku='beneath-falling-leaves-paperback'").get().on_hand,5);
+ }finally{globalThis.fetch=original;db.sql.close();}
+});
+
+const v2Body=()=>({items:[{sku:'beneath-falling-leaves-special-pack',quantity:2},{sku:'wildborn-ebook',quantity:1}],country:'AU',postcode:'2000',quotedDeliveryCents:1295,delivery:{name:'Test Reader',line1:'1 Test Street',city:'Sydney',state:'NSW'}});
+async function openV2(env,body=v2Body()){return checkout({env,request:new Request(env.SITE_URL+'/api/checkout',{method:'POST',headers:{Origin:env.SITE_URL},body:JSON.stringify(body)})});}
+test('v2 delivery snapshot survives checkout, paid webhook and email with shared stock',async()=>{
+ const {env,state,fetch,db}=setup(true),original=globalThis.fetch;globalThis.fetch=fetch;
+ try{
+  const r=await openV2(env);assert.equal(r.status,200,await r.text());
+  assert.equal(state.params.has('shipping_address_collection[allowed_countries][0]'),false);
+  assert.equal(state.params.get('payment_intent_data[shipping][address][postal_code]'),'2000');
+  assert.equal(db.sql.prepare('SELECT COUNT(*) n FROM orders').get().n,0);
+  const snapshot=JSON.parse(db.sql.prepare('SELECT snapshot_json FROM shipping_quotes').get().snapshot_json);
+  assert.equal(snapshot.quote.grams,1300);assert.equal(snapshot.address.address.country,'AU');
+  const event={id:'evt_v2',type:'checkout.session.completed',livemode:false,data:{object:state.created}};
+  assert.equal((await webhook({env,request:await eventRequest(env,event)})).status,200);
+  const shipping=JSON.parse(db.sql.prepare('SELECT shipping_json FROM orders').get().shipping_json);
+  assert.equal(shipping.address.postal_code,'2000');assert.equal(shipping.shipping_cents,1295);
+  assert.equal(state.emails.size,2);assert.match(state.emails.get(state.created.id+'/customer/v1').html,/1 Test Street/);
+  assert.equal(db.sql.prepare("SELECT reserved FROM inventory WHERE sku='beneath-falling-leaves-paperback'").get().reserved,0);
+ }finally{globalThis.fetch=original;db.sql.close();}
+});
+test('v2 rejects forged postage and incomplete address before reserving stock',async()=>{
+ const {env,state,fetch,db}=setup(true),original=globalThis.fetch;globalThis.fetch=fetch;
+ try{
+  assert.equal((await openV2(env,{...v2Body(),quotedDeliveryCents:1})).status,409);
+  assert.equal((await openV2(env,{...v2Body(),delivery:{}})).status,422);
+  assert.equal(state.created,null);assert.equal(db.sql.prepare('SELECT SUM(reserved) n FROM inventory').get().n,0);
+ }finally{globalThis.fetch=original;db.sql.close();}
+});
+test('v2 refuses fulfilment when payment delivery differs from priced address',async()=>{
+ const {env,state,fetch,db}=setup(true),original=globalThis.fetch;globalThis.fetch=fetch;
+ try{
+  assert.equal((await openV2(env)).status,200);state.paymentShipping.address.country='US';
+  const event={id:'evt_v2_bad_address',type:'checkout.session.completed',livemode:false,data:{object:state.created}};
+  assert.equal((await webhook({env,request:await eventRequest(env,event)})).status,500);
+  assert.equal(db.sql.prepare('SELECT COUNT(*) n FROM orders').get().n,0);assert.equal(state.emails.size,0);
  }finally{globalThis.fetch=original;db.sql.close();}
 });
