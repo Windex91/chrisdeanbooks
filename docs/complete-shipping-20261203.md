@@ -53,3 +53,9 @@ New shipping engine is gated behind SHIPPING_ENGINE_V2=true; production remains 
 Validation: 131 automated tests passed; Wrangler Pages Functions build passed. Real Stripe sandbox hosted Checkout test completed using a Stripe test card: AUD17.99 goods + AUD12.95 shipping = AUD30.94. Session cs_test_b06lqyd5XMy0gmHC9wEWL8opWjIhZxQsW3GgC2ewBMm7iIWGlQeTCAdZRY is complete/paid; PaymentIntent succeeded and retained the server-supplied AU delivery address. Promotion field and card/Klarna/Zip choices were displayed; only card was exercised. No real charge, website inventory adjustment or customer fulfilment was triggered by that standalone provider test.
 
 Still required before production activation: preview migration/configuration and complete deployed end-to-end checkout/webhook/email tests; real PAC quotes; verified SKU customs/US tariff and Zonos configuration; packed external dimensions for domestic PAC-priced mailers (book thickness is not required). Default customs arrays remain empty and must not be mistaken for verified zero-duty declarations. Existing feature flag must remain disabled until those checks succeed.
+
+## Mailer and preview checkpoint — 5 December 2026
+
+Owner supplied small 8 × 11 inches, medium 11 × 14 inches, large 14 × 22 inches; maximum packed depth 2.5 inches. Default exterior dimensions now round upward to 204 × 280 × 64 mm, 280 × 356 × 64 mm and 356 × 559 × 64 mm. This conservative depth can increase cubic-weight postage; no individual book thickness is invented. Capacity remains 1/2/4 books.
+
+132 automated tests pass. Preview D1 shipping migration applied; Preview SITE_URL points to the complete-automated-shipping branch and SHIPPING_ENGINE_V2 is enabled there only. Preview bag visually verified: one Wildborn AUD17.99 plus AUD12.95 postage totals AUD30.94, with address fields required. Production unchanged. Actual PAC quotes, verified customs configuration and deployed webhook/email validation remain outstanding.

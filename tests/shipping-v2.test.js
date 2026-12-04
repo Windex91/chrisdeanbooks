@@ -53,7 +53,7 @@ for(const [quantity,size] of [[1,'small'],[2,'medium'],[3,'large'],[4,'large']])
 });
 test('confirmed mailer capacities never exceed four books and exclude ebooks',()=>{
  const c=structuredClone(DEFAULT_SHIPPING_SETTINGS),mixed=cleanCart({items:[{sku,quantity:9},{sku:'wildborn-ebook',quantity:1}]});
- for(const plan of parcelCandidates(mixed,'NZ',c)){assert.equal(plan.reduce((n,p)=>n+p.books,0),9);assert.ok(plan.every(p=>p.books<=4));assert.ok(plan.every(p=>p.dimensionsMm===null&&p.cubicGrams===null));}
+ for(const plan of parcelCandidates(mixed,'NZ',c)){assert.equal(plan.reduce((n,p)=>n+p.books,0),9);assert.ok(plan.every(p=>p.books<=4));assert.ok(plan.every(p=>p.dimensionsMm.length===3&&p.cubicGrams>0));}
 });
 test('unknown domestic parcel dimensions cannot be replaced by a cheap fallback',async()=>{
  const c=config(),p={grams:500,cubicGrams:null,dimensionsMm:null};c.fallbackRates=[{country:'AU',fromPostcode:'2000',toPostcodes:['3000'],maxGrams:1000,cents:100,source:'test',effectiveDate:'2026-01-01',validUntil:'2027-01-01'}];
@@ -61,4 +61,11 @@ test('unknown domestic parcel dimensions cannot be replaced by a cheap fallback'
 });
 test('confirmed Special Pack mailer fit keeps the extra 100g per pack',async()=>{
  const q=await quote(2,'AU',structuredClone(DEFAULT_SHIPPING_SETTINGS),'wildborn-special-pack');assert.equal(q.grams,780);assert.equal(q.books,2);assert.equal(q.parcels.length,1);
+});
+
+test('confirmed mailer dimensions use maximum packed depth for cubic quotes',()=>{
+ const c=structuredClone(DEFAULT_SHIPPING_SETTINGS);
+ assert.deepEqual(c.packaging.map(p=>p.outerMm),[[204,280,64],[280,356,64],[356,559,64]]);
+ const p=parcelCandidates(cart(4),'AU',c).find(plan=>plan.length===1)[0];
+ assert.deepEqual(p.dimensionsMm,[356,559,64]);assert.ok(p.cubicGrams>p.grams);
 });
