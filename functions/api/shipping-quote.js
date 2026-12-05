@@ -17,5 +17,5 @@ export async function onRequestPost({request,env}){
   for(const entry of cart)if(!await dragonAvailable(env,entry.sku))return json({error:'This pre-order is not available yet.'},503);
   const subtotal=cart.reduce((n,e)=>n+e.item.expectedCents*e.quantity,0);
   return json({addressRequired:shippingV2(env),currency:'AUD',subtotal,shipping,total:shipping&&!shipping.allowed?null:subtotal+(shipping?.cents||0)});
- }catch{return json({error:'Please check your bag and delivery country.'},400);}
+ }catch(e){return json({error:e?.message?.startsWith('Maximum quantity exceeded')?e.message:'Please check your bag and delivery country.'},400);}
 }

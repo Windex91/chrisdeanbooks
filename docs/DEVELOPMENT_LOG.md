@@ -27,3 +27,7 @@
 ## Working practice
 - Use small commits, tests, and this log. Record what was changed and what was actually verified versus only reported by previous sessions. Never copy API secret values into chat or repository. Do not merge or enable production until the launch checklist is satisfied.
 - GitHub read/write access is confirmed; Cloudflare/Stripe/Zonos administrative access and real preview test execution have not been established in this chat. Use approved access where available, otherwise give owner exact dashboard instructions. No repeated requests for already recorded inputs.
+
+## 6 December — bounded public cart requests
+- Added a 200-physical-unit per-order automatic checkout safety ceiling, counting all titles, packs and duplicate SKU lines together; ebooks excluded and still limited to one per title. Orders of 20/30/100 remain supported subject to inventory and customs. This is a provisional engineering limit, not a carrier limit or an owner-requested business policy; larger orders receive a contact-author message. Historical paid orders retain existing verification limits.
+- Enforced before D1, PAC and Stripe work in public quote and checkout, and independently at parcel allocator entry. Clear error returned to storefront. Added regressions for hostile quantities and actual owner-confirmed mailers with synthetic carrier costs. CI and deployed preview validation must be checked before production; request throttling and broader launch checks remain open.
