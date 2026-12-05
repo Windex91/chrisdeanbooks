@@ -3,12 +3,20 @@
   const STORE=window.CD_STORE;
   const $=(sel,root=document)=>root.querySelector(sel);
   const $$=(sel,root=document)=>Array.from(root.querySelectorAll(sel));
-  const money=(cents)=>'A$'+new Intl.NumberFormat('en-AU',{minimumFractionDigits:2,maximumFractionDigits:2}).format(cents/100);
+  const money=(cents)=>'AUD $'+new Intl.NumberFormat('en-AU',{minimumFractionDigits:2,maximumFractionDigits:2}).format(cents/100);
   const key='chris-dean-book-bag-v1';
   let pricesReady=false;
   let checkoutReady=false;
   let quoteReady=false, quoteSequence=0;
   let shippingPlan='';
+  let addressRequired=false,quotedDeliveryCents=null;
+  const addressField=document.createElement('fieldset');addressField.className='delivery-plan';addressField.hidden=true;
+  addressField.innerHTML='<legend>Delivery address</legend><p>Your postage is calculated for this address. To change it later, return to your bag.</p><label>Recipient name<input name="delivery-name" autocomplete="shipping name" maxlength="100" required></label><label>Street address<input name="delivery-line1" autocomplete="shipping address-line1" maxlength="150" required></label><label>Address line 2 (optional)<input name="delivery-line2" autocomplete="shipping address-line2" maxlength="150"></label><label>Suburb or city<input name="delivery-city" autocomplete="shipping address-level2" maxlength="150" required></label><label>State or region<input name="delivery-state" autocomplete="shipping address-level1" maxlength="80"></label><label>Postcode<input name="delivery-postcode" autocomplete="shipping postal-code" maxlength="20"></label>';
+  $('#delivery-country-wrap')?.after(addressField);
+  const addressValue=k=>addressField.querySelector('[name="delivery-'+k+'"]')?.value.trim()||'';
+  const deliveryBody=()=>({name:addressValue('name'),line1:addressValue('line1'),line2:addressValue('line2'),city:addressValue('city'),state:addressValue('state')});
+  function addressComplete(){return !addressRequired||addressField.hidden||['name','line1','city'].every(k=>addressValue(k))&&(!['AU','US'].includes($('#delivery-country')?.value)||!!addressValue('postcode'))&&($('#delivery-country')?.value!=='AU'||!!addressValue('state'));}
+  addressField.addEventListener('input',e=>{if(e.target.name==='delivery-postcode'){updateShipping();return;}const b=$('#checkout-button');if(b)b.disabled=!quoteReady||!addressComplete();});
   const planField=document.createElement('fieldset');planField.className='delivery-plan';planField.hidden=true;
   planField.innerHTML='<legend>Ship all physical items together when available?</legend><label><input type="radio" name="shipping-plan" value="together">Yes — ship together around 17 December. Standard shipping.</label><label><input type="radio" name="shipping-plan" value="split">No — send available books first and the pre-order separately. Shipping costs 50% more.</label>';
   $('#delivery-country-wrap')?.after(planField);
@@ -47,6 +55,8 @@
     if(!button)return;button.disabled=true;
     const physical=Object.keys(cart).some(sku=>!sku.endsWith('-ebook'));
     if($('#delivery-country-wrap'))$('#delivery-country-wrap').hidden=!physical;
+    addressField.hidden=!physical||!addressRequired;
+    quotedDeliveryCents=null;
     if($('#shipping-enquiry'))$('#shipping-enquiry').hidden=true;
     if($('#shipping-message'))$('#shipping-message').textContent='';
     if($('#cart-shipping'))$('#cart-shipping').textContent='—';
@@ -54,32 +64,30 @@
     if(!pricesReady||!checkoutReady||!Object.keys(cart).length)return;
     const country=$('#delivery-country')?.value||'AU';
     try{
-      const res=await fetch('/api/shipping-quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({country,shippingPlan,items:Object.entries(cart).map(([sku,quantity])=>({sku,quantity}))})});
+      const res=await fetch('/api/shipping-quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({country,postcode:addressValue('postcode'),shippingPlan,items:Object.entries(cart).map(([sku,quantity])=>({sku,quantity}))})});
       const data=await res.json();if(sequence!==quoteSequence)return;
       if(!res.ok||!Number.isSafeInteger(data.subtotal))throw Error(data.error||'Unable to calculate shipping. Please try again.');
+      addressRequired=data.addressRequired===true;addressField.hidden=!physical||!addressRequired;quotedDeliveryCents=data.shipping?.cents||0;
       $('#cart-subtotal').textContent=money(data.subtotal);
       planField.hidden=!data.shipping?.mixed;
       const blocked=data.shipping&&!data.shipping.allowed;
-      if($('#cart-shipping'))$('#cart-shipping').textContent=blocked?(data.shipping.code==='delivery_choice'?'Choose delivery':'Quote required'):money(data.shipping?.cents||0);
-      if($('#cart-total'))$('#cart-total').textContent=blocked?'Quote required':money(data.total);
-      if($('#shipping-message'))$('#shipping-message').textContent=blocked?data.shipping.message:physical?(data.shipping.plan==='split'?'Two dispatches; 50% shipping supplement included.':'Tracked shipping, charged once per order. Promo codes can be entered at Stripe Checkout.'):'Digital delivery — no shipping address or postage required.';
-      if(blocked&&data.shipping.code!=='delivery_choice'&&$('#shipping-enquiry')){
-        const link=$('#shipping-enquiry');link.hidden=false;
-        link.href='mailto:chris@chrisdeanbooks.com?subject='+encodeURIComponent('International shipping quote — '+Object.keys(cart).map(sku=>STORE.products[sku].title+' '+STORE.products[sku].format).join(', '))+'&body='+encodeURIComponent('Delivery country: '+country+'\n\n'+Object.entries(cart).map(([sku,q])=>STORE.products[sku].title+' — '+STORE.products[sku].format+' × '+q).join('\n'));
-      }
-      quoteReady=!blocked;button.disabled=!!blocked;button.style.opacity=blocked?'.52':'1';button.style.cursor=blocked?'not-allowed':'pointer';
-      $('#checkout-note').textContent=blocked?'Your bag is saved. Requesting a quote does not place an order or take payment.':'';
+      if($('#cart-shipping'))$('#cart-shipping').textContent=blocked?(data.shipping.code==='delivery_choice'?'Choose delivery':'Unavailable'):money(data.shipping?.cents||0);
+      if($('#cart-total'))$('#cart-total').textContent=blocked?'Unavailable':money(data.total);
+      if($('#shipping-message'))$('#shipping-message').textContent=blocked?data.shipping.message:physical?(data.shipping.plan==='split'?'Two dispatches; 50% shipping supplement included.':(country==='AU'?'Tracked shipping, charged once per order.':'Australia Post International Standard tracked. '+data.shipping.grams+'g packed weight. '+(data.shipping.customs?.arrangement==='prepaid'?'US import clearance is arranged by us; the current quoted import duty is included.':'Import taxes, customs duties or clearance fees may be payable at destination.'))):'Digital delivery — no shipping address or postage required.';
+      quoteReady=!blocked;button.disabled=!!blocked||!addressComplete();button.style.opacity=blocked?'.52':'1';button.style.cursor=blocked?'not-allowed':'pointer';
+      $('#checkout-note').textContent=blocked?'Your bag is saved. Please adjust your delivery choice or physical items to continue.':!addressComplete()?'Enter your delivery address to continue.':'';
     }catch(err){if(sequence===quoteSequence)$('#checkout-note').textContent=err.message;}
   }
   $('#delivery-country')?.addEventListener('change',updateShipping);
   async function loadCountries(){
-    const select=$('#delivery-country');if(!select)return;
-    try{const res=await fetch('/api/shipping-quote',{cache:'no-store'});if(!res.ok)return;const data=await res.json();
-      if(Array.isArray(data.countries))select.innerHTML=data.countries.map(c=>'<option value="'+escapeHtml(c.code)+'">'+escapeHtml(c.name)+'</option>').join('')+'<option value="OTHER">Other destination — request a quote</option>';
+    const select=$('#delivery-country');if(!select)return;const previous=select.value;
+    try{const res=await fetch('/api/shipping-quote',{cache:'no-store'});if(!res.ok)return;const data=await res.json();addressRequired=data.addressRequired===true;
+      if(Array.isArray(data.countries))select.innerHTML=data.countries.map(c=>'<option value="'+escapeHtml(c.code)+'">'+escapeHtml(c.name)+(c.available===false?' — unavailable':'')+'</option>').join('')+'<option value="OTHER">Other destination — unavailable</option>';
+      select.value=previous||'AU';updateShipping();
     }catch{}
   }
-  async function checkout(){const button=$('#checkout-button');const note=$('#checkout-note');if(!checkoutReady||!quoteReady)return;button.disabled=true;button.textContent='Opening secure checkout…';note.textContent='';try{
-    const res=await fetch('/api/checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({country:$('#delivery-country')?.value||'AU',shippingPlan,items:Object.entries(cart).map(([sku,quantity])=>({sku,quantity}))})});
+  async function checkout(){const button=$('#checkout-button');const note=$('#checkout-note');if(!checkoutReady||!quoteReady)return;if(!addressComplete()){note.textContent='Enter your delivery address to continue.';return;}button.disabled=true;button.textContent='Opening secure checkout…';note.textContent='';try{
+    const res=await fetch('/api/checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({country:$('#delivery-country')?.value||'AU',postcode:addressValue('postcode'),delivery:deliveryBody(),quotedDeliveryCents,shippingPlan,items:Object.entries(cart).map(([sku,quantity])=>({sku,quantity}))})});
     const data=await res.json();if(!res.ok||!data.url)throw new Error(data.error||'Checkout is temporarily unavailable.');
     location.assign(data.url);
   }catch(err){note.textContent=err.message||'Checkout could not be opened.';button.disabled=false;button.textContent='Continue to secure checkout ↗';}}

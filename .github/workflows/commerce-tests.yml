@@ -13,3 +13,14 @@ jobs:
       - run: npm test
       - run: npm ci --ignore-scripts
       - run: npx wrangler pages functions build --outdir /tmp/commerce-functions
+
+  preview-shipping:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/complete-automated-shipping'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node scripts/preview-shipping-smoke.mjs

@@ -1,0 +1,39 @@
+// Read-only API preflight. Never log raw provider responses, settings or secrets.
+import assert from 'node:assert/strict';
+const project='christopherdeanbooks',domain='chrisdeanbooks.com';
+const token=process.env.CLOUDFLARE_API_TOKEN;
+assert.ok(token,'CLOUDFLARE_API_TOKEN is missing from the cloudflare-website environment');
+const response=await fetch('https://api.github.com/repos/Windex91/chrisdeanbooks/commits/6dc9d065b1afe9019c21c11b2e70f09b7308ae55/check-runs',{headers:{Authorization:'Bearer '+process.env.GITHUB_TOKEN,Accept:'application/vnd.github+json'},redirect:'error',signal:AbortSignal.timeout(20000)});
+assert.equal(response.status,200,'Cannot discover verified project account');
+const check=(await response.json()).check_runs.find(c=>c.name==='Cloudflare Pages: '+project);
+const details=new URL(check.details_url);
+assert.equal(details.origin,'https://dash.cloudflare.com');
+const account=details.searchParams.get('to')?.match(/^\/([a-f0-9]{32})\/pages\/view\/christopherdeanbooks\//)?.[1];
+assert.ok(account,'Cloudflare account could not be verified');
+const api='https://api.cloudflare.com/client/v4/accounts/'+account;
+async function cf(path,body){
+ const res=await fetch(api+path,{headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},redirect:'error',signal:AbortSignal.timeout(25000),...(body?{method:'POST',body:JSON.stringify(body)}:{})});
+ if(!res.ok)throw Error('Cloudflare API request failed (HTTP '+res.status+')');
+ const d=await res.json();if(d.success!==true)throw Error('Cloudflare API rejected request');
+ return d.result;
+}
+const p=await cf('/pages/projects/'+project);
+assert.equal(p.name,project);
+assert.ok(p.domains?.includes(domain),'Expected custom domain not attached');
+assert.equal(p.production_branch,'main','Unexpected production branch');
+const configs=p.deployment_configs;
+const getDb=c=>c?.d1_databases?.ORDERS?.id;
+const ids={preview:getDb(configs.preview),production:getDb(configs.production)};
+assert.ok(ids.preview&&ids.production,'ORDERS binding missing');
+assert.notEqual(ids.preview,ids.production,'Preview and production share a database: STOP');
+const required=['shipping_config_versions','shipping_config_active','shipping_quotes','order_shipping_actuals','shipping_admin_history'];
+for(const mode of ['preview','production']){
+ const c=configs[mode],v=c.env_vars||{};
+ const sql="SELECT name FROM sqlite_master WHERE type='table' AND name IN ('inventory','orders','shipping_config_versions','shipping_config_active','shipping_quotes','order_shipping_actuals','shipping_admin_history')";
+ const data=await cf('/d1/database/'+encodeURIComponent(ids[mode])+'/query',{sql});
+ assert.ok(Array.isArray(data)&&data.every(d=>d.success!==false),'Schema inspection failed');
+ const names=new Set(data.flatMap(d=>d.results||[]).map(row=>row.name));
+ const exists=k=>Object.hasOwn(v,k);
+ console.log(JSON.stringify({environment:mode,baseTablesReady:names.has('inventory')&&names.has('orders'),shippingMigrationReady:required.every(k=>names.has(k)),missingShippingTables:required.filter(k=>!names.has(k)),shippingV2Enabled:v.SHIPPING_ENGINE_V2?.value==='true',pacSecretPresent:exists('AUSPOST_PAC_API_KEY'),stripeModeCorrect:v.STRIPE_MODE?.value===(mode==='preview'?'sandbox':'live'),stripeSecretPresent:exists('STRIPE_SECRET_KEY'),stripeWebhookSecretPresent:exists('STRIPE_WEBHOOK_SECRET'),resendSecretPresent:exists('RESEND_API_KEY'),ebookBindingPresent:!!c.r2_buckets?.EBOOKS,siteUrlCorrect:v.SITE_URL?.value===(mode==='preview'?'https://complete-automated-shipping.christopherdeanbooks.pages.dev':'https://chrisdeanbooks.com')}));
+}
+console.log('Read-only preflight completed. Production and preview ORDERS databases are distinct. No settings or database records changed.');
