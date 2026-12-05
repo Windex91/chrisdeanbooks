@@ -44,3 +44,20 @@ test('actual configured mailer capacities support large mixed carts with bounded
   assert.ok(calls<=q,'Identical carrier requests should be cached');
  }
 });
+
+test('public shipping quote omits private cost and customs details but retains checkout price',async()=>{
+ const safeEnv={...env,ORDERS:{prepare(){return {async first(){return null;}};}}};
+ const res=await quote({request:request('shipping-quote',body([wb,1])),env:safeEnv});
+ assert.equal(res.status,200);
+ const data=await res.json();
+ assert.equal(data.total,3094);assert.equal(data.shipping.cents,1295);assert.equal(data.shipping.grams,340);
+ assert.deepEqual(data.shipping.customs,{arrangement:'domestic'});
+ for(const key of ['estimatedSurplusCents','postageCents','parcels','configVersion'])assert.ok(!Object.hasOwn(data.shipping,key),key);
+});
+test('expired US customs rules reject before requesting carrier prices',async()=>{
+ const c=structuredClone(DEFAULT_SHIPPING_SETTINGS),now=Date.parse('2026-12-06T00:00:00Z');
+ c.products[wb].customs[0].destinations.US.verifiedUntil='2026-12-01';
+ let calls=0;
+ await assert.rejects(calculateShipping({cart:cleanCart(body([wb,100])),country:'US',config:c,now,getPostage:async()=>{calls++;throw Error('Must not call carrier');}}),/Verified prepaid import charges/);
+ assert.equal(calls,0);
+});
