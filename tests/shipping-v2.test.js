@@ -8,7 +8,7 @@ import {cleanCart} from '../lib/commerce.js';
 const sku='wildborn-paperback',now=Date.parse('2026-12-03T00:00:00Z');
 const cart=(q=1,s=sku)=>cleanCart({items:[{sku:s,quantity:q}]});
 // SYNTHETIC TEST FIXTURES: these measurements/rates must never seed production.
-function config(){const c=structuredClone(DEFAULT_SHIPPING_SETTINGS);c.originPostcode='2000';for(const p of Object.values(c.products)){p.dimensionsMm=[203,127,20];p.customs=[{description:'Printed fiction book',hs:'490199',usHts:'4901990093',origin:'AU',valueBps:10000,destinations:{US:{dutyBps:0,taxBps:0,otherCents:0,taxBase:'goods',source:'Synthetic test fixture',verifiedUntil:'2026-12-31'}}}];}c.packaging=[{id:'test-carton',name:'Synthetic carton',enabled:true,innerMm:[410,260,210],outerMm:[430,280,230],tareGrams:500,maxGrams:21000,costCents:100},{id:'test-mailer',name:'Synthetic mailer',enabled:true,innerMm:[210,140,90],outerMm:[220,150,100],tareGrams:100,maxGrams:1500,costCents:50}];c.zonos.audToUsd=0.7;c.zonos.fxVerifiedAt='2026-12-03T00:00:00Z';return c;}
+function config(){const c=structuredClone(DEFAULT_SHIPPING_SETTINGS);c.originPostcode='2000';c.countries.GB.enabled=true;c.countries.GB.customs='recipient';for(const p of Object.values(c.products)){p.dimensionsMm=[203,127,20];p.customs=[{description:'Printed fiction book',hs:'490199',usHts:'4901990093',origin:'AU',valueBps:10000,destinations:{US:{dutyBps:0,taxBps:0,otherCents:0,taxBase:'goods',source:'Synthetic test fixture',verifiedUntil:'2026-12-31'}}}];}c.packaging=[{id:'test-carton',name:'Synthetic carton',enabled:true,innerMm:[410,260,210],outerMm:[430,280,230],tareGrams:500,maxGrams:21000,costCents:100},{id:'test-mailer',name:'Synthetic mailer',enabled:true,innerMm:[210,140,90],outerMm:[220,150,100],tareGrams:100,maxGrams:1500,costCents:50}];c.zonos.audToUsd=0.7;c.zonos.fxVerifiedAt='2026-12-03T00:00:00Z';return c;}
 const postage=async p=>({cents:2000+Math.ceil(p.grams/1000)*200,source:'synthetic test carrier'});
 const quote=(q=1,country='AU',c=config(),s=sku)=>calculateShipping({cart:cart(q,s),country,postcode:'3000',config:c,version:'test',now,getPostage:postage});
 test('new default settings are valid but do not invent dimensions or postage rates',()=>{validateShippingSettings(DEFAULT_SHIPPING_SETTINGS);assert.equal(DEFAULT_SHIPPING_SETTINGS.packaging.length,3);assert.equal(DEFAULT_SHIPPING_SETTINGS.products[sku].dimensionsMm,null);assert.equal(DEFAULT_SHIPPING_SETTINGS.countries.US.enabled,true);});
@@ -68,4 +68,13 @@ test('confirmed mailer dimensions use maximum packed depth for cubic quotes',()=
  assert.deepEqual(c.packaging.map(p=>p.outerMm),[[204,280,64],[280,356,64],[356,559,64]]);
  const p=parcelCandidates(cart(4),'AU',c).find(plan=>plan.length===1)[0];
  assert.deepEqual(p.dimensionsMm,[356,559,64]);assert.ok(p.cubicGrams>p.grams);
+});
+
+test('verified launch customs covers all six editions and preserves US example brackets',async()=>{
+ const c=structuredClone(DEFAULT_SHIPPING_SETTINGS),date=Date.parse('2026-12-05T00:00:00Z');
+ for(const [s,expected] of [['wildborn-paperback',3400],['beneath-falling-leaves-paperback',4900],['the-glass-tapestry-paperback',3400],['a-dragons-tale-paperback',3400],['wildborn-special-pack',3400],['beneath-falling-leaves-special-pack',4900]]){
+  const q=await calculateShipping({cart:cart(1,s),country:'US',config:c,now:date,getPostage:postage});
+  assert.equal(q.shippingCents,expected);assert.equal(q.prepaidCents,0);assert.equal(q.customs.components[0].origin,'AU');assert.equal(q.customs.components[0].usHts,'4901990075');
+ }
+ for(const country of ['GB','DE','DK','SE'])await assert.rejects(calculateShipping({cart:cart(),country,config:c,now:date}),/unavailable|configured/);
 });
