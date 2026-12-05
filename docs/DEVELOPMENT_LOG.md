@@ -37,3 +37,7 @@
 ## 6 December — deployment validation access
 - Latest code commit 6dc9d06 passed both GitHub test runs and both linked Cloudflare Pages preview deployment checks. Confirmed primary preview branch URL: https://complete-automated-shipping.christopherdeanbooks.pages.dev. Two Cloudflare projects are linked, so identify production by custom domain before changing settings.
 - Browser tool connection still not confirmed despite owner saving sign-in; browser automation wallet reports negative balance. Do not require owner to top up just to run code checks. Added a branch-only read-only preview shipping smoke test against confirmed URL, with no payments, orders, stock mutations or production access. Check results separately; dashboard access or owner-assisted migration and sandbox payment remain necessary.
+
+## 6 December — preview smoke tests passed and API access prepared
+- GitHub run https://github.com/Windex91/chrisdeanbooks/actions/runs/47567191472 passed real preview quote smoke tests (AU 1/3/4/20/30/100, NZ 1/100, US/CA/JP, US pack, mixed/digital, blocked countries and excess quantity). No purchase or inventory mutation. AU postcode 2000: 4 books AUD24.45, 100 AUD611.25; NZ 100 AUD1025. Larger cartons may improve rates but dimensions must be verified.
+- Prepared account-scoped API credential setup with GitHub environment secret and an explicitly triggered read-only preflight. See docs/CLOUDFLARE_MANAGEMENT.md. Awaiting owner token creation; do not request token in chat. Production still unchanged.
