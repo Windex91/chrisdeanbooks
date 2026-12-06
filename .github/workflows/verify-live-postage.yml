@@ -1,0 +1,26 @@
+name: Verify live international postage
+on:
+  push:
+    branches: [main]
+    paths:
+      - lib/shipping-engine.js
+      - lib/auspost.js
+      - lib/shipping-settings.js
+      - lib/auspost-rates-20260901.js
+      - scripts/verify-live-postage.mjs
+      - .github/workflows/verify-live-postage.yml
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'Windex91/chrisdeanbooks'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node scripts/verify-live-postage.mjs
