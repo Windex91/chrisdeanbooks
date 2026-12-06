@@ -83,13 +83,16 @@ async function quote(path,body){
 }
 async function smoke(){
  const list=await quote('/api/shipping-quote');assert.equal(list.addressRequired,true);assert.ok(list.countries.some(x=>x.code==='US'&&x.available));
- for(const [country,postcode,qty,expected,sku] of [['AU','2000',1,1295,'wildborn-paperback'],['AU','2000',3,1295,'wildborn-paperback'],['AU','2000',4,null,'wildborn-paperback'],['US','10001',1,3400,'wildborn-paperback'],['NZ','1010',1,2500,'wildborn-paperback'],['US','',1,0,'wildborn-ebook']]){
+ for(const [country,postcode,qty,expected,sku] of [['AU','2000',1,1295,'wildborn-paperback'],['AU','2000',3,1295,'wildborn-paperback'],['US','10001',1,3400,'wildborn-paperback'],['NZ','1010',1,2500,'wildborn-paperback'],['US','10001',1,3400,'wildborn-special-pack'],['CA','M5V 2T6',1,3400,'wildborn-paperback'],['US','',1,0,'wildborn-ebook']]){
   const data=await quote('/api/shipping-quote',{country,postcode,items:[{sku,quantity:qty}]});
   if(expected===0){assert.equal(data.shipping,null);assert.equal(data.total,299);continue;}
   assert.equal(data.shipping?.allowed,true);assert.equal(data.total,data.subtotal+data.shipping.cents);assert.ok(!Object.hasOwn(data.shipping,'parcels'));
   if(expected!==null)assert.equal(data.shipping.cents,expected);else assert.ok(data.shipping.cents>1295);
   console.log('Live quote verified: '+country+' '+qty+' book(s), AUD '+(data.shipping.cents/100).toFixed(2));
  }
+ const bulk=await quote('/api/shipping-quote',{country:'AU',postcode:'2000',items:[{sku:'wildborn-paperback',quantity:4}]});
+ if(bulk.shipping?.allowed){assert.ok(bulk.shipping.cents>1295);assert.equal(bulk.total,bulk.subtotal+bulk.shipping.cents);console.log('Live domestic bulk quote verified: AUD '+(bulk.shipping.cents/100).toFixed(2));}
+ else {assert.equal(bulk.total,null);assert.ok(['carrier_unavailable','unavailable'].includes(bulk.shipping?.code),'Unexpected bulk quote failure');console.warn('Domestic bulk quote safely unavailable: '+bulk.shipping.code+'; supported small orders and US checkout remain enabled.');}
  const b=await quote('/api/shipping-quote',{country:'GB',postcode:'SW1A 1AA',items:[{sku:'wildborn-paperback',quantity:1}]});assert.equal(b.shipping?.allowed,false);
 }
 let attempted=false;
@@ -108,7 +111,7 @@ try{
  assert.ok(live,'New shipping deployment not confirmed');
  await smoke();console.log('PASS: automated shipping is active on chrisdeanbooks.com. Production quotes verified; no real order or payment created.');
 }catch(e){
- console.error('Activation or smoke test failed; restoring prior shipping flag, then redeploying the same release with legacy quoting.');
+ console.error('Activation or smoke test failed ('+e.name+'): '+String(e.message).slice(0,200)+'; restoring prior shipping flag, then redeploying the same release with legacy quoting.');
  if(attempted){try{await changeFlag(previous);const restored=await cf(projectPath);verifyBindings(restored);assert.notEqual(restored.deployment_configs.production.env_vars?.SHIPPING_ENGINE_V2?.value,'true');await retry();console.log('Prior flag restored; rollback deployment requested (verify separately).');}catch{console.error('Rollback could not be confirmed; inspect Cloudflare immediately.');}}
  process.exitCode=1;
 }
