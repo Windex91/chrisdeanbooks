@@ -49,3 +49,5 @@
 - Sandbox run 47615665324 could not install pinned Playwright on the newly selected Ubuntu 26.04 runner. Checkout never started. Pinning the isolated browser job to supported Ubuntu 24.04 and retrying once; no production changes.
 
 - Prepared and triggered a separately guarded additive-only production D1 migration, using the verified domain and separate database bindings. Feature flag must remain off; migration creates only five new tables, no changes to customer, order or inventory rows. Check workflow result before claiming success.
+
+- Non-sandbox pushes had cancelled a pending sandbox retry via the shared concurrency group. Fixed concurrency so ordinary development pushes cannot cancel checkout runs. Retrying the pinned browser job; initial attempt did not reach checkout. Production activation remains gated on verified sandbox fulfilment.
