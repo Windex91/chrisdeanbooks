@@ -8,7 +8,7 @@ import {cleanCart} from '../lib/commerce.js';
 const sku='wildborn-paperback',now=Date.parse('2026-12-03T00:00:00Z');
 const cart=(q=1,s=sku)=>cleanCart({items:[{sku:s,quantity:q}]});
 // SYNTHETIC TEST FIXTURES: these measurements/rates must never seed production.
-function config(){const c=structuredClone(DEFAULT_SHIPPING_SETTINGS);c.originPostcode='2000';c.countries.GB.enabled=true;c.countries.GB.customs='recipient';for(const p of Object.values(c.products)){p.dimensionsMm=[203,127,20];p.customs=[{description:'Printed fiction book',hs:'490199',usHts:'4901990093',origin:'AU',valueBps:10000,destinations:{US:{dutyBps:0,taxBps:0,otherCents:0,taxBase:'goods',source:'Synthetic test fixture',verifiedUntil:'2026-12-31'}}}];}c.packaging=[{id:'test-carton',name:'Synthetic carton',enabled:true,innerMm:[410,260,210],outerMm:[430,280,230],tareGrams:500,maxGrams:21000,costCents:100},{id:'test-mailer',name:'Synthetic mailer',enabled:true,innerMm:[210,140,90],outerMm:[220,150,100],tareGrams:100,maxGrams:1500,costCents:50}];c.zonos.audToUsd=0.7;c.zonos.fxVerifiedAt='2026-12-03T00:00:00Z';return c;}
+function config(){const c=structuredClone(DEFAULT_SHIPPING_SETTINGS);c.originPostcode='2000';c.countries.GB.enabled=true;c.countries.GB.customs='prepaid';c.zonos.audToGbp=0.51;c.zonos.gbpVerifiedAt='2026-12-03T00:00:00Z';for(const p of Object.values(c.products)){p.dimensionsMm=[203,127,20];p.customs=[{description:'Printed fiction book',hs:'490199',usHts:'4901990093',origin:'AU',valueBps:10000,destinations:{US:{dutyBps:0,taxBps:0,otherCents:0,taxBase:'goods',source:'Synthetic test fixture',verifiedUntil:'2026-12-31'},GB:{dutyBps:0,taxBps:0,otherCents:0,taxBase:'goods',source:'Synthetic test fixture',verifiedUntil:'2026-12-31'}}}];}c.packaging=[{id:'test-carton',name:'Synthetic carton',enabled:true,innerMm:[410,260,210],outerMm:[430,280,230],tareGrams:500,maxGrams:21000,costCents:100},{id:'test-mailer',name:'Synthetic mailer',enabled:true,innerMm:[210,140,90],outerMm:[220,150,100],tareGrams:100,maxGrams:1500,costCents:50}];c.zonos.audToUsd=0.7;c.zonos.fxVerifiedAt='2026-12-03T00:00:00Z';return c;}
 const postage=async p=>({cents:2000+Math.ceil(p.grams/1000)*200,source:'synthetic test carrier'});
 const quote=(q=1,country='AU',c=config(),s=sku)=>calculateShipping({cart:cart(q,s),country,postcode:'3000',config:c,version:'test',now,getPostage:postage});
 test('new default settings are valid but do not invent dimensions or postage rates',()=>{validateShippingSettings(DEFAULT_SHIPPING_SETTINGS);assert.equal(DEFAULT_SHIPPING_SETTINGS.packaging.length,3);assert.equal(DEFAULT_SHIPPING_SETTINGS.products[sku].dimensionsMm,null);assert.equal(DEFAULT_SHIPPING_SETTINGS.countries.US.enabled,true);});
@@ -16,7 +16,7 @@ for(const q of [1,2,3])test(`${q} physical books have $12.95 domestic shipping`,
 for(const q of [4,10,20,30,50,100])test(`${q} books get carrier-priced compliant parcels within the automatic checkout limit`,async()=>{const r=await quote(q);assert.equal(r.parcels.flatMap(p=>p.contents).reduce((n,l)=>n+l.quantity,0),q);assert.ok(r.shippingCents>=1295);assert.ok(r.parcels.every(p=>p.grams<=21000));if(q===100)assert.ok(r.parcels.length>1);});
 test('bulk domestic prices never go below flat rate',async()=>{const r=await calculateShipping({cart:cart(4),country:'AU',postcode:'3000',config:config(),version:'t',now,getPostage:async()=>({cents:100,source:'test'})});assert.equal(r.shippingCents,1295);});
 test('Special Packs count as books, include added weight, and retain shared inventory',async()=>{const r=await quote(3,'AU',config(),'wildborn-special-pack');assert.equal(r.books,3);assert.equal(r.shippingCents,1295);assert.equal(r.parcels.reduce((n,p)=>n+p.grams-p.tareGrams,0),1020);});
-test('international fixed brackets and US clearance absorbed',async()=>{for(const [country,cents] of [['NZ',2500],['JP',3000],['US',3400],['GB',4000],['LV',4900]]){const r=await quote(1,country);assert.equal(r.shippingCents,cents);assert.equal(r.prepaidCents,0);assert.equal(r.customs.absorbedClearanceCents,country==='US'?169:0);}});
+test('international fixed brackets and US clearance absorbed',async()=>{for(const [country,cents] of [['NZ',2500],['JP',3000],['US',3400],['GB',4000],['LV',4900]]){const r=await quote(1,country);assert.equal(r.shippingCents,cents);assert.equal(r.prepaidCents,0);assert.equal(r.customs.absorbedClearanceCents,['US','GB'].includes(country)?169:0);}});
 test('Beneath Falling Leaves plus mailer reaches 600g and US $49',async()=>{assert.equal((await quote(1,'US',config(),'beneath-falling-leaves-paperback')).shippingCents,4900);});
 test('100-book international order uses multiple compliant cartons and clearance per carton',async()=>{const r=await quote(100,'US');assert.ok(r.parcels.length>1);assert.ok(r.parcels.every(p=>p.grams<=19000));assert.equal(r.customs.absorbedClearanceCents,169*r.parcels.length);assert.equal(r.parcels.flatMap(p=>p.contents).reduce((n,l)=>n+l.quantity,0),100);});
 test('transition to carrier rates never undercuts largest fixed bracket',async()=>{const c=config();c.packaging=c.packaging.filter(p=>p.id==='test-carton');const r=await calculateShipping({cart:cart(10),country:'NZ',config:c,version:'t',now,getPostage:async()=>({cents:100,source:'test'})});assert.equal(r.shippingCents,4100);});
@@ -76,5 +76,16 @@ test('verified launch customs covers all six editions and preserves US example b
   const q=await calculateShipping({cart:cart(1,s),country:'US',config:c,now:date,getPostage:postage});
   assert.equal(q.shippingCents,expected);assert.equal(q.prepaidCents,0);assert.equal(q.customs.components[0].origin,'AU');assert.equal(q.customs.components[0].usHts,'4901990075');
  }
- for(const country of ['GB','DE','DK','SE'])await assert.rejects(calculateShipping({cart:cart(),country,config:c,now:date}),/unavailable|configured/);
+ for(const country of ['DE','DK','SE'])await assert.rejects(calculateShipping({cart:cart(),country,config:c,now:date}),/unavailable|configured/);
+});
+
+test('UK launch supports only verified low-value prepaid paperbacks',async()=>{
+ const c=structuredClone(DEFAULT_SHIPPING_SETTINGS),date=Date.parse('2026-12-06T00:00:00Z');c.zonos.audToGbp=0.51;c.zonos.gbpVerifiedAt='2026-12-05T00:00:00Z';
+ const gb=(q,s=sku,cfg=c)=>calculateShipping({cart:cart(q,s),country:'GB',postcode:'SW1A 1AA',config:cfg,now:date,getPostage:postage});
+ const x=await gb(1);assert.equal(x.shippingCents,4000);assert.equal(x.prepaidCents,0);assert.equal(x.customs.arrangement,'prepaid');assert.ok(x.customs.dispatchInstruction.includes('Zonos'));
+ assert.equal((await gb(1,'beneath-falling-leaves-paperback')).shippingCents,5500);
+ await assert.rejects(gb(1,'wildborn-special-pack'),/paperbacks only/);
+ await assert.rejects(gb(10),/A\$150/);
+ const stale=structuredClone(c);stale.zonos.gbpVerifiedAt='2026-11-01';await assert.rejects(gb(1,sku,stale),/exchange rate/);
+ const bad=structuredClone(c);bad.countries.GB.customs='recipient';await assert.rejects(gb(1,sku,bad),/prepaid customs/);
 });

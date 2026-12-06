@@ -11,7 +11,7 @@ async function quote(country,postcode,items){return request('/api/shipping-quote
 const items=(quantity,s=sku)=>[{sku:s,quantity}];
 let ready=false;
 for(let i=0;i<12;i++){
- try{const {status,data}=await request('/api/shipping-quote');if(status===200&&data.addressRequired===true&&data.countries?.some(c=>c.code==='US'&&c.available)){const q=await quote('AU','2000',items(1));if(q.status===200&&q.data.shipping?.allowed&&!Object.hasOwn(q.data.shipping,'parcels')){ready=true;break;}}}catch{}
+ try{const {status,data}=await request('/api/shipping-quote');if(status===200&&data.addressRequired===true&&data.countries?.some(c=>c.code==='GB'&&c.available)){const q=await quote('AU','2000',items(1));if(q.status===200&&q.data.shipping?.allowed&&!Object.hasOwn(q.data.shipping,'parcels')){ready=true;break;}}}catch{}
  if(i<11)await sleep(5000);
 }
 assert.ok(ready,'V2 preview with customer-only quote data did not become reachable');
@@ -39,7 +39,10 @@ await check('JP','100-0001',1,3000);
 await check('NZ','1010',100,null);
 const digital=await quote('US','',items(1,'wildborn-ebook'));assert.equal(digital.status,200);assert.equal(digital.data.shipping,null);assert.equal(digital.data.total,299);
 const mixed=await quote('AU','2000',[...items(1),...items(1,'wildborn-ebook')]);assert.equal(mixed.data.shipping?.cents,1295);assert.equal(mixed.data.total,3393);
-for(const country of ['GB','DE','DK','SE']){const q=await quote(country,'10001',items(1));assert.equal(q.status,200);assert.equal(q.data.shipping?.allowed,false);assert.equal(q.data.total,null);}
+await check('GB','SW1A 1AA',1,4000);await check('GB','SW1A 1AA',1,5500,'beneath-falling-leaves-paperback');
+const gbPack=await quote('GB','SW1A 1AA',items(1,'wildborn-special-pack'));assert.equal(gbPack.data.shipping?.allowed,false);assert.equal(gbPack.data.total,null);
+const gbLarge=await quote('GB','SW1A 1AA',items(10));assert.equal(gbLarge.data.shipping?.allowed,false);
+for(const country of ['DE','DK','SE']){const q=await quote(country,'10001',items(1));assert.equal(q.status,200);assert.equal(q.data.shipping?.allowed,false);assert.equal(q.data.total,null);}
 const oversized=await quote('AU','2000',items(201));assert.equal(oversized.status,400);
 console.table(results);
 console.log('Preview shipping quotes passed. No payment or inventory changes made.');
