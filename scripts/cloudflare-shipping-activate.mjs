@@ -28,22 +28,23 @@ assert.ok(ids.preview&&ids.production,'ORDERS binding missing');
 assert.notEqual(ids.preview,ids.production,'Preview and production share a database: STOP');
 
 const TESTED_SHA='9536481186a6a350a377b1ca2d66c8f05ce480d1';
-const SANDBOX_RUN=47615954231;
+const SANDBOX_RUN=47616762896;
+const VERIFIED_SHA='9349b28bd8f2c26b70de170ea3c94abcc2576034';
 const ghBase='https://api.github.com/repos/Windex91/chrisdeanbooks';
 async function gh(path){
  const res=await fetch(ghBase+path,{headers:{Authorization:'Bearer '+process.env.GITHUB_TOKEN,Accept:'application/vnd.github+json'},redirect:'error',signal:AbortSignal.timeout(20000)});
  assert.equal(res.status,200,'GitHub precondition request failed');return res.json();
 }
 const run=await gh('/actions/runs/'+SANDBOX_RUN);
-assert.equal(run.head_sha,TESTED_SHA);
+assert.equal(run.head_sha,VERIFIED_SHA);
 assert.equal(run.conclusion,'success','Full sandbox checkout must succeed');
 const jobs=await gh('/actions/runs/'+SANDBOX_RUN+'/jobs');
-for(const name of ['preflight','checkout','verify'])assert.ok(jobs.jobs.some(j=>j.name===name&&j.conclusion==='success'),'Sandbox gate failed');
+for(const name of ['verify'])assert.ok(jobs.jobs.some(j=>j.name===name&&j.conclusion==='success'),'Sandbox gate failed');
 const main=await gh('/branches/main'), current=await gh('/commits/'+process.env.GITHUB_SHA);
 assert.equal(main.commit.commit.tree.sha,current.commit.tree.sha,'Main does not contain this exact release tree');
 const comparison=await gh('/compare/'+TESTED_SHA+'...'+main.commit.sha);
 assert.ok(['ahead','identical'].includes(comparison.status),'Tested release is not an ancestor');
-const allowedChanges=new Set(['scripts/cloudflare-shipping-activate.mjs','.github/workflows/shipping-activate.yml','docs/DEVELOPMENT_LOG.md']);
+const allowedChanges=new Set(['scripts/cloudflare-shipping-activate.mjs','.github/workflows/shipping-activate.yml','docs/DEVELOPMENT_LOG.md','scripts/verify-paid-sandbox.mjs','.github/workflows/verify-paid-sandbox.yml']);
 assert.ok(comparison.files.every(f=>allowedChanges.has(f.filename)),'Untested website changes after sandbox test');
 const v=configs.production.env_vars||{};
 assert.equal(v.STRIPE_MODE?.value,'live');assert.equal(configs.preview.env_vars?.STRIPE_MODE?.value,'sandbox');

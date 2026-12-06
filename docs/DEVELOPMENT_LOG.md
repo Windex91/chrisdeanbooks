@@ -56,3 +56,5 @@
 
 ## 6 December — owner completed hosted sandbox test
 - Owner completed the original test Checkout from run 47615954231 manually. Stripe connector verified session complete and paid, livemode=false, AUD51.99 total, AUD34.00 shipping, US V2 metadata. No real charge. Added read-only independent D1 verification of that exact test run's marker, stock settlement, shipping snapshot and both email provider acceptance records. Do not activate until this passes.
+
+- Stripe paid sandbox test and D1 fulfilment verification run 47616762896 passed: AUD51.99 total, AUD34 postage, paid reservation, correct US shipping address, both emails accepted. Activation gate updated to this successful independent verification and original tested website code. No live charge.
