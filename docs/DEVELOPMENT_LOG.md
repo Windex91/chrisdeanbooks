@@ -47,3 +47,5 @@
 - Added a one-shot preview-only Stripe sandbox card checkout workflow, protected by API verification of isolation, with a test recipient (Resend delivered@resend.dev) and sandbox-labelled owner email. No production payments, inventory or charges. Workflow validates Stripe test session before entering any card data and checks paid preview reservation, shipping snapshot, order and email acceptance via D1. Do not run repeatedly without reviewing prior test results.
 
 - Sandbox run 47615665324 could not install pinned Playwright on the newly selected Ubuntu 26.04 runner. Checkout never started. Pinning the isolated browser job to supported Ubuntu 24.04 and retrying once; no production changes.
+
+- Prepared and triggered a separately guarded additive-only production D1 migration, using the verified domain and separate database bindings. Feature flag must remain off; migration creates only five new tables, no changes to customer, order or inventory rows. Check workflow result before claiming success.
