@@ -53,3 +53,6 @@
 - Non-sandbox pushes had cancelled a pending sandbox retry via the shared concurrency group. Fixed concurrency so ordinary development pushes cannot cancel checkout runs. Retrying the pinned browser job; initial attempt did not reach checkout. Production activation remains gated on verified sandbox fulfilment.
 
 - Production migration run 47615888239 succeeded; five additive tables verified, no existing rows changed. Prepared guarded activation workflow. It requires successful full sandbox run 47615954231 on exact tested code, matching main release tree and canonical production deployment. Only production SHIPPING_ENGINE_V2 flag changes; verifies other bindings, redeploys and checks actual live quotes. On failed activation attempts to restore previous flag and redeploy. Do not trigger until payment verification passes and the release is merged.
+
+## 6 December — owner completed hosted sandbox test
+- Owner completed the original test Checkout from run 47615954231 manually. Stripe connector verified session complete and paid, livemode=false, AUD51.99 total, AUD34.00 shipping, US V2 metadata. No real charge. Added read-only independent D1 verification of that exact test run's marker, stock settlement, shipping snapshot and both email provider acceptance records. Do not activate until this passes.
