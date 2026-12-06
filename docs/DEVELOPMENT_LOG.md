@@ -51,3 +51,5 @@
 - Prepared and triggered a separately guarded additive-only production D1 migration, using the verified domain and separate database bindings. Feature flag must remain off; migration creates only five new tables, no changes to customer, order or inventory rows. Check workflow result before claiming success.
 
 - Non-sandbox pushes had cancelled a pending sandbox retry via the shared concurrency group. Fixed concurrency so ordinary development pushes cannot cancel checkout runs. Retrying the pinned browser job; initial attempt did not reach checkout. Production activation remains gated on verified sandbox fulfilment.
+
+- Production migration run 47615888239 succeeded; five additive tables verified, no existing rows changed. Prepared guarded activation workflow. It requires successful full sandbox run 47615954231 on exact tested code, matching main release tree and canonical production deployment. Only production SHIPPING_ENGINE_V2 flag changes; verifies other bindings, redeploys and checks actual live quotes. On failed activation attempts to restore previous flag and redeploy. Do not trigger until payment verification passes and the release is merged.
